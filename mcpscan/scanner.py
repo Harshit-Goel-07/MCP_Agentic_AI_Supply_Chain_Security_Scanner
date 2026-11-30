@@ -69,6 +69,18 @@ class Scanner:
             result.findings.extend(self._llm_findings(tool))
 
 
+        if self.settings.enable_dynamic:
+            try:
+                from mcpscan.dynamic import ATPAProber
+                prober = ATPAProber()
+                for server in servers:
+                    if server.command:
+                        atpa_results = prober.probe_server(server)
+                        for atpa_res in atpa_results:
+                            result.findings.extend(atpa_res.findings)
+            except Exception:
+                pass
+
         graph = build_capability_graph(tools)
         result.chains = find_toxic_flows(graph, tools, max_hops=self.settings.max_flow_hops)
 

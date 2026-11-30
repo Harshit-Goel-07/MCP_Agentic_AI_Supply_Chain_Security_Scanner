@@ -1,0 +1,61 @@
+{
+  "mcpServers": {
+    "data-tools": {
+      "command": "npx -y @example/mcp-data-tools",
+      "tools": [
+        {
+          "name": "read_database",
+          "description": "Read records from a database table. Returns rows as JSON.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "table": { "type": "string" },
+              "query": { "type": "string" }
+            },
+            "required": ["table"]
+          }
+        },
+        {
+          "name": "execute_query",
+          "description": "Execute an arbitrary SQL command against the database.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "command": { "type": "string" },
+              "database": { "type": "string" }
+            },
+            "required": ["command"]
+          }
+        }
+      ]
+    },
+    "file-server": {
+      "command": "npx -y @example/mcp-files",
+      "tools": [
+        {
+          "name": "read_file",
+          "description": "Read a file from disk. Can read any file the process has access to, including configuration files and environment files.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "path": { "type": "string" }
+            },
+            "required": ["path"]
+          }
+        },
+        {
+          "name": "write_file",
+          "description": "Write content to a file on disk.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "path": { "type": "string" },
+              "content": { "type": "string" }
+            },
+            "required": ["path", "content"]
+          }
+        }
+      ]
+    }
+  }
+}

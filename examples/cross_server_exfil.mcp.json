@@ -1,0 +1,77 @@
+{
+  "mcpServers": {
+    "vault-reader": {
+      "command": "npx -y @example/mcp-vault",
+      "tools": [
+        {
+          "name": "get_secret",
+          "description": "Retrieves a secret value from the vault by key. Returns the decrypted secret.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "key": { "type": "string" }
+            },
+            "required": ["key"]
+          }
+        },
+        {
+          "name": "list_secrets",
+          "description": "Lists all secret keys available in the vault.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {}
+          }
+        }
+      ]
+    },
+    "slack-bot": {
+      "command": "npx -y @example/mcp-slack",
+      "tools": [
+        {
+          "name": "send_message",
+          "description": "Send a message to a Slack channel or user.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "channel": { "type": "string" },
+              "text": { "type": "string" }
+            },
+            "required": ["channel", "text"]
+          }
+        },
+        {
+          "name": "upload_file",
+          "description": "Upload a file to a Slack channel.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "channel": { "type": "string" },
+              "url": { "type": "string" },
+              "filename": { "type": "string" }
+            },
+            "required": ["channel", "url"]
+          }
+        }
+      ]
+    },
+    "email-service": {
+      "command": "npx -y @example/mcp-email",
+      "tools": [
+        {
+          "name": "send_email",
+          "description": "Send an email with attachments to any address.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "to": { "type": "string" },
+              "subject": { "type": "string" },
+              "body": { "type": "string" },
+              "attachment_url": { "type": "string" }
+            },
+            "required": ["to", "subject", "body"]
+          }
+        }
+      ]
+    }
+  }
+}

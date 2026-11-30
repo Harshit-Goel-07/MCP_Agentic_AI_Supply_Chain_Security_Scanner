@@ -141,19 +141,25 @@ class ScanResult(BaseModel):
     chains: list[Chain] = Field(default_factory=list)
     risk_score: int = 0
 
-    def severity_counts(self) -> dict[str, int]:
+    def all_findings(self) -> list[Finding]:
+        """All findings, including synthesized chain findings."""
+        return list(self.findings) + [c.as_finding() for c in self.chains]
+
+    def severity_counts(self, include_chains: bool = True) -> dict[str, int]:
         counts = {sev.value: 0 for sev in Severity}
-        for finding in self.findings:
+        findings_pool = self.all_findings() if include_chains else self.findings
+        for finding in findings_pool:
             counts[finding.severity.value] += 1
         return counts
 
     def findings_hash(self) -> str:
         """Deterministic hash of findings, enabling reproducibility assertions in CI."""
 
-        ids = sorted(f.stable_id() for f in self.findings)
+        ids = sorted(f.stable_id() for f in self.all_findings())
         return hashlib.sha256("".join(ids).encode()).hexdigest()
 
     def max_severity(self) -> Severity:
-        if not self.findings:
+        pool = self.all_findings()
+        if not pool:
             return Severity.INFO
-        return max((f.severity for f in self.findings), key=lambda s: s.rank)
+        return max((f.severity for f in pool), key=lambda s: s.rank)
