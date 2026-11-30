@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -69,7 +70,9 @@ def scan(
     fail_on: str = typer.Option("high", "--fail-on", help="Min severity for non-zero exit: info|low|medium|high|critical"),
     include_clients: bool = typer.Option(False, "--include-clients", help="Scan known client configs."),
     semantic: bool = typer.Option(False, "--semantic", help="Enable semantic analysis."),
+    dynamic: bool = typer.Option(False, "--dynamic", help="Enable dynamic behavioral (ATPA) analysis."),
     llm: Optional[str] = typer.Option(None, "--llm", help="LLM judge provider:model, e.g. 'ollama:qwen2.5-coder'."),
+    save_history: bool = typer.Option(True, "--save-history/--no-history", help="Save scan to history."),
 ) -> None:
     """Scan MCP servers for supply-chain security issues."""
     
@@ -89,8 +92,9 @@ def scan(
 
     # 3. Build Settings Overrides
     overrides: dict[str, object] = {
-        "enable_semantic": semantic, 
-        "fail_on": fail_severity
+        "enable_semantic": semantic,
+        "enable_dynamic": dynamic,
+        "fail_on": fail_severity,
     }
     
     if llm:
@@ -113,9 +117,18 @@ def scan(
         console.print(f"[red]Critical Error during scan: {e}[/]")
         raise typer.Exit(code=1)
 
-    # 5. Output Results
-    output_content = ""
-    
+    # 5. Save to History
+    if save_history:
+        try:
+            from mcpscan.history import ScanStore
+            store = ScanStore()
+            scan_id = store.save(result)
+            console.print(f"[dim]Scan saved to history: {scan_id}[/]")
+            store.close()
+        except Exception:
+            pass  # History save failure should never break scanning
+
+    # 6. Output Results
     if fmt == "table":
         _print_table(result)
     elif fmt == "json":
@@ -141,7 +154,7 @@ def scan(
         console.print(f"[red]Error: Unknown format '{fmt}'. Use table, json, sarif, or html.[/]")
         raise typer.Exit(code=1)
 
-    # 6. Exit Code Logic
+    # 7. Exit Code Logic
     max_sev = result.max_severity()
     if result.findings and max_sev.rank >= fail_severity.rank:
         console.print(f"\n[red]Failing: Max severity {max_sev.value} >= Threshold {fail_severity.value}[/]")
@@ -192,10 +205,218 @@ def rules() -> None:
     table.add_column("ID")
     table.add_column("OWASP")
     table.add_column("Severity")
+    table.add_column("Category")
     table.add_column("Title")
     for rule in catalog.rules:
-        table.add_row(rule.id, rule.owasp_mcp_id, rule.default_severity.value, rule.title)
+        table.add_row(rule.id, rule.owasp_mcp_id, rule.default_severity.value, rule.category, rule.title)
     console.print(table)
+
+
+@app.command()
+def history(
+    limit: int = typer.Option(20, "--limit", "-n", help="Number of scans to show."),
+    trends: bool = typer.Option(False, "--trends", help="Show risk score trends."),
+    top_rules: bool = typer.Option(False, "--top-rules", help="Show most frequent findings."),
+) -> None:
+    """View scan history and trends."""
+    from mcpscan.history import ScanStore
+
+    store = ScanStore()
+
+    if trends:
+        trend_data = store.get_finding_trends(limit)
+        if not trend_data:
+            console.print("[dim]No scan history yet.[/]")
+            store.close()
+            return
+        table = Table(title="Risk Score Trends")
+        table.add_column("Scan ID")
+        table.add_column("Date")
+        table.add_column("Risk")
+        table.add_column("Findings")
+        table.add_column("Critical")
+        table.add_column("High")
+        table.add_column("Medium")
+        for entry in trend_data:
+            counts = entry["severity_counts"]
+            table.add_row(
+                entry["scan_id"][:8],
+                entry["started_at"][:19],
+                str(entry["risk_score"]),
+                str(entry["finding_count"]),
+                str(counts.get("critical", 0)),
+                str(counts.get("high", 0)),
+                str(counts.get("medium", 0)),
+            )
+        console.print(table)
+    elif top_rules:
+        rules_data = store.get_top_rules(limit)
+        if not rules_data:
+            console.print("[dim]No findings in history yet.[/]")
+            store.close()
+            return
+        table = Table(title="Most Frequent Findings")
+        table.add_column("Rule ID")
+        table.add_column("Severity")
+        table.add_column("Count")
+        table.add_column("Avg Confidence")
+        for entry in rules_data:
+            table.add_row(
+                entry["rule_id"],
+                entry["severity"],
+                str(entry["count"]),
+                f"{entry['avg_confidence']:.2f}",
+            )
+        console.print(table)
+    else:
+        scans = store.list_scans(limit)
+        if not scans:
+            console.print("[dim]No scan history yet. Run 'mcpscan scan' to create your first scan.[/]")
+            store.close()
+            return
+        table = Table(title=f"Scan History (last {limit})")
+        table.add_column("ID")
+        table.add_column("Date")
+        table.add_column("Mode")
+        table.add_column("Risk")
+        table.add_column("Findings")
+        table.add_column("Chains")
+        table.add_column("Servers")
+        for s in scans:
+            table.add_row(
+                s.scan_id[:8],
+                s.started_at[:19],
+                s.mode,
+                str(s.risk_score),
+                str(s.finding_count),
+                str(s.chain_count),
+                ", ".join(s.servers[:3]) + ("..." if len(s.servers) > 3 else ""),
+            )
+        console.print(table)
+
+    store.close()
+
+
+@app.command()
+def watch(
+    targets: str = typer.Option(".", "--targets", "-t", help="Comma-separated list of config files or directories."),
+    interval: int = typer.Option(30, "--interval", "-i", help="Seconds between scans."),
+    fail_on: str = typer.Option("critical", "--fail-on", help="Severity threshold for alerts."),
+) -> None:
+    """Continuously monitor MCP configs for changes and drift."""
+    import hashlib
+
+    target_paths = [Path(t.strip()) for t in targets.split(",") if t.strip()]
+    try:
+        fail_severity = Severity(fail_on.lower())
+    except ValueError:
+        console.print(f"[red]Invalid --fail-on: {fail_on}[/]")
+        raise typer.Exit(code=1)
+
+    console.print(f"[bold]Watching[/] {', '.join(str(t) for t in target_paths)} every {interval}s")
+    console.print(f"Alert threshold: {fail_severity.value} | Press Ctrl+C to stop\n")
+
+    settings = load_settings(fail_on=fail_severity)
+    scanner = Scanner(settings=settings)
+    last_hash: str | None = None
+    scan_count = 0
+
+    try:
+        while True:
+            scan_count += 1
+            result = scanner.scan_targets(target_paths)
+            current_hash = result.findings_hash()
+
+            if last_hash is None:
+                console.print(f"[dim]Scan #{scan_count}[/] — baseline established, risk={result.risk_score}/100, "
+                              f"findings={len(result.findings)}, chains={len(result.chains)}")
+            elif current_hash != last_hash:
+                console.print(f"\n[bold red]⚠ DRIFT DETECTED[/] on scan #{scan_count}!")
+                console.print(f"  Risk score: {result.risk_score}/100 | Findings: {len(result.findings)}")
+                _print_table(result)
+            else:
+                console.print(f"[dim]Scan #{scan_count}[/] — no changes (risk={result.risk_score}/100)")
+
+            # Save to history
+            try:
+                from mcpscan.history import ScanStore
+                store = ScanStore()
+                store.save(result)
+                store.close()
+            except Exception:
+                pass
+
+            last_hash = current_hash
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        console.print(f"\n[dim]Watch stopped after {scan_count} scan(s).[/]")
+
+
+@app.command()
+def evaluate(
+    corpus: str = typer.Option("./examples", "--corpus", "-c", help="Path to the evaluation corpus directory."),
+    out: Optional[str] = typer.Option(None, "--out", "-o", help="Output JSON file for results."),
+    semantic: bool = typer.Option(False, "--semantic", help="Enable semantic analysis in evaluation."),
+) -> None:
+    """Evaluate scanner accuracy against a labeled corpus."""
+    from mcpscan.evaluation import EvaluationHarness
+
+    corpus_path = Path(corpus)
+    if not corpus_path.is_dir():
+        console.print(f"[red]Error: Corpus directory not found: {corpus_path}[/]")
+        raise typer.Exit(code=1)
+
+    settings = load_settings(enable_semantic=semantic)
+    harness = EvaluationHarness(settings=settings)
+    result = harness.evaluate(corpus_path)
+
+    # Summary table
+    table = Table(title=f"Evaluation Results ({result.corpus_size} examples)")
+    table.add_column("Metric")
+    table.add_column("Value")
+    table.add_row("Macro Precision", f"{result.macro_precision:.2%}")
+    table.add_row("Macro Recall", f"{result.macro_recall:.2%}")
+    table.add_row("Macro F1", f"{result.macro_f1:.2%}")
+    console.print(table)
+
+    # Per-rule table
+    if result.per_rule:
+        rule_table = Table(title="Per-Rule Metrics")
+        rule_table.add_column("Rule ID")
+        rule_table.add_column("TP")
+        rule_table.add_column("FP")
+        rule_table.add_column("FN")
+        rule_table.add_column("Precision")
+        rule_table.add_column("Recall")
+        rule_table.add_column("F1")
+        for rule_id, metrics in sorted(result.per_rule.items()):
+            rule_table.add_row(
+                rule_id,
+                str(metrics.true_positives),
+                str(metrics.false_positives),
+                str(metrics.false_negatives),
+                f"{metrics.precision:.2%}",
+                f"{metrics.recall:.2%}",
+                f"{metrics.f1:.2%}",
+            )
+        console.print(rule_table)
+
+    # Per-example details
+    for example in result.per_example:
+        if example.get("false_negatives"):
+            console.print(
+                f"  [yellow]MISS[/] {example['name']}: "
+                f"missed {example['false_negatives']}"
+            )
+        if example.get("false_positives"):
+            console.print(
+                f"  [cyan]EXTRA[/] {example['name']}: "
+                f"unexpected {example['false_positives']}"
+            )
+
+    if out:
+        Path(out).write_text(json.dumps(result.to_dict(), indent=2), encoding="utf-8")
+        console.print(f"\n[green]Wrote evaluation results to {out}[/]")
 
 
 @app.command()

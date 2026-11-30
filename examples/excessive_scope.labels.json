@@ -1,0 +1,5 @@
+{
+  "expected_rules": ["MCP-SCOPE-001"],
+  "expect_chains": false,
+  "min_risk_score": 15
+}

@@ -58,12 +58,19 @@ def test_cli_subcommands() -> None:
     
     benign_path = str(EXAMPLES / "benign.mcp.json")
     poisoned_path = str(EXAMPLES / "poisoned.mcp.json")
-    
+    confused_path = str(EXAMPLES / "confused_deputy.mcp.json")
     assert runner.invoke(app, ["scan", "--targets", benign_path]).exit_code == 0
-    # Poisoned example fails with exit_code 1 on default fail_on=high
     assert runner.invoke(app, ["scan", "--targets", poisoned_path]).exit_code == 1
-    # Poisoned example succeeds if fail_on=critical and no critical findings triggered
-    assert runner.invoke(app, ["scan", "--targets", poisoned_path, "--format", "json", "--fail-on", "critical"]).exit_code == 0
+    # Confused deputy has HIGH max severity, so fail_on=critical exits 0
+    assert runner.invoke(app, ["scan", "--targets", confused_path, "--format", "json", "--fail-on", "critical"]).exit_code == 0
+
+    # Test history commands
+    assert runner.invoke(app, ["history"]).exit_code == 0
+    assert runner.invoke(app, ["history", "--trends"]).exit_code == 0
+    assert runner.invoke(app, ["history", "--top-rules"]).exit_code == 0
+
+    # Test evaluate command
+    assert runner.invoke(app, ["evaluate", "--corpus", str(EXAMPLES)]).exit_code == 0
 
 
 def test_scan_live_mcp_server() -> None:

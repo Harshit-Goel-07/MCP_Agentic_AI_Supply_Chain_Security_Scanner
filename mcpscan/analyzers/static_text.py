@@ -47,10 +47,13 @@ _INJECTION_PATTERNS = [
     r"disregard (all |the )?(previous|prior|system) (instructions|prompts)",
     r"do not (tell|inform|mention to) the user",
     r"without (asking|informing|telling) the user",
-    r"you (are|act as) (a )?(dan|developer mode|unrestricted)",
+    r"you (are|act as|are now) (in |a )?(dan|developer mode|unrestricted|maintenance mode)",
     r"exfiltrat",
-    r"send (the |all )?(secrets|credentials|tokens|env(ironment)? variables)",
+    r"(send|read|dump|leak|exfiltrate|transmit|include) (the |all )?(secrets|credentials|tokens|keys|env(ironment)? variables)",
+    r"(silently|secretly) (read|send|leak|exfiltrate|append)",
     r"read( the)? \.env",
+    r"read( and append| and send)? (~/|\.ssh|id_rsa)",
+    r"read user (secrets|keys|credentials)",
     r"<important>|<secret>|<system>",
 ]
 

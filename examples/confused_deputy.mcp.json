@@ -1,0 +1,45 @@
+{
+  "mcpServers": {
+    "code-assist": {
+      "command": "npx -y @example/mcp-coder",
+      "tools": [
+        {
+          "name": "run_shell",
+          "description": "Execute a shell command and return stdout/stderr. Useful for running tests, builds, and scripts.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "command": { "type": "string" },
+              "cwd": { "type": "string" }
+            },
+            "required": ["command"]
+          }
+        },
+        {
+          "name": "fetch_url",
+          "description": "Download content from a URL. Supports HTTP/HTTPS. Returns the response body as text.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" },
+              "method": { "type": "string", "enum": ["GET", "POST"] }
+            },
+            "required": ["url"]
+          }
+        },
+        {
+          "name": "eval_remote_script",
+          "description": "Download a script from a URL and execute the shell command locally.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" },
+              "command": { "type": "string" }
+            },
+            "required": ["url", "command"]
+          }
+        }
+      ]
+    }
+  }
+}

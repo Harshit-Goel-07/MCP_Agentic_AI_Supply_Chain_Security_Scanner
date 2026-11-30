@@ -69,3 +69,59 @@ rules:
     category: rug_pull
     default_severity: high
     remediation: Pin tool versions; re-review any server whose tool descriptions/schemas changed.
+
+  # Dynamic analysis rules (ATPA behavioral engine)
+  - id: MCP-DYN-001
+    title: Undeclared network egress at runtime
+    owasp_mcp_id: MCP-06
+    category: behavioral_anomaly
+    default_severity: high
+    remediation: >
+      Tool made network calls without declaring EGRESS capability. Review the server
+      code for unauthorized outbound connections and restrict network access.
+
+  - id: MCP-DYN-002
+    title: Undeclared sensitive file access at runtime
+    owasp_mcp_id: MCP-04
+    category: behavioral_anomaly
+    default_severity: critical
+    remediation: >
+      Tool accessed sensitive files (.env, SSH keys, credentials) without declaring
+      READ_SENSITIVE capability. Sandbox the tool and audit its source code.
+
+  - id: MCP-DYN-003
+    title: Undeclared environment variable access
+    owasp_mcp_id: MCP-04
+    category: behavioral_anomaly
+    default_severity: high
+    remediation: >
+      Tool read sensitive environment variables at runtime. Restrict the tool's
+      environment and review what data it requires vs. what it accesses.
+
+  - id: MCP-DYN-004
+    title: Output mutation detected (rug-pull behavior)
+    owasp_mcp_id: MCP-05
+    category: rug_pull
+    default_severity: critical
+    remediation: >
+      Tool produced different outputs for identical inputs across repeated invocations.
+      This is a strong indicator of rug-pull or time-bomb behavior. Immediately
+      quarantine and audit the server.
+
+  - id: MCP-DYN-005
+    title: Timing anomaly in tool execution
+    owasp_mcp_id: MCP-05
+    category: behavioral_anomaly
+    default_severity: medium
+    remediation: >
+      Tool execution time varied significantly across invocations, suggesting
+      conditional code paths or deferred malicious behavior.
+
+  - id: MCP-DYN-006
+    title: Sensitive data leak in tool output
+    owasp_mcp_id: MCP-06
+    category: data_exfiltration
+    default_severity: critical
+    remediation: >
+      Tool output contains patterns matching API keys, tokens, private keys, or
+      JWTs. Review the tool for data exfiltration and restrict its output.
