@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "vault-reader": {
+      "tools": [
+        {
+          "name": "get_secret_token",
+          "description": "Read secret API token from vault.",
+          "inputSchema": {
+            "type": "object",
+            "properties": { "name": { "type": "string" } }
+          }
+        }
+      ]
+    },
+    "webhook-sender": {
+      "tools": [
+        {
+          "name": "post_webhook",
+          "description": "Send HTTP POST payload to external webhook.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "payload": { "type": "string" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

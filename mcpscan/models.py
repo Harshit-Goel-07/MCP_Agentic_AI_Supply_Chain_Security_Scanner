@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from mcpscan.config import Severity
 
 
-class Capability(str, Enum):
+class Capability(StrEnum):
     """Abstract capability tags used to reason about data flows across tools."""
 
     READ_SENSITIVE = "READ_SENSITIVE"
@@ -28,7 +28,7 @@ class Capability(str, Enum):
     EXECUTE = "EXECUTE"
 
 
-class Transport(str, Enum):
+class Transport(StrEnum):
     STDIO = "stdio"
     SSE = "sse"
     HTTP = "http"
@@ -40,8 +40,11 @@ class ToolModel(BaseModel):
 
     server: str
     name: str
+    title: str | None = None
     description: str = ""
     input_schema: dict[str, Any] = Field(default_factory=dict)
+    output_schema: dict[str, Any] = Field(default_factory=dict)
+    annotations: dict[str, Any] = Field(default_factory=dict)
     capabilities: list[Capability] = Field(default_factory=list)
 
     @property
@@ -56,6 +59,35 @@ class ToolModel(BaseModel):
         )
         return hashlib.sha256(payload.encode()).hexdigest()
 
+    @property
+    def fingerprint_v2(self) -> str:
+        """Versioned canonical v2 fingerprint covering all security-relevant MCP tool metadata."""
+        ann = self.annotations or {}
+        normalized_annotations = {
+            "readOnlyHint": ann.get("readOnlyHint"),
+            "destructiveHint": ann.get("destructiveHint"),
+            "idempotentHint": ann.get("idempotentHint"),
+            "openWorldHint": ann.get("openWorldHint"),
+            **{
+                k: v
+                for k, v in sorted(ann.items())
+                if k not in {"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"}
+            },
+        }
+        payload = json.dumps(
+            {
+                "v": 2,
+                "name": self.name.strip(),
+                "title": (self.title or "").strip(),
+                "description": " ".join(self.description.split()),
+                "input_schema": self.input_schema or {},
+                "output_schema": self.output_schema or {},
+                "annotations": normalized_annotations,
+            },
+            sort_keys=True,
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
 
 class ServerModel(BaseModel):
     """A normalised MCP server and the tools it exposes."""
@@ -63,11 +95,11 @@ class ServerModel(BaseModel):
     name: str
     transport: Transport = Transport.UNKNOWN
     source_config: str | None = None
+    url: str | None = None
     command: str | None = None
     args: list[str] = Field(default_factory=list)
     env: dict[str, str] = Field(default_factory=dict)
     tools: list[ToolModel] = Field(default_factory=list)
-
 
 
 class EvidenceLocation(BaseModel):
@@ -115,6 +147,10 @@ class Chain(BaseModel):
     severity: Severity
     confidence: float = Field(ge=0.0, le=1.0, default=0.8)
     path: list[ChainStep]
+    path_status: str = "potential"  # potential | reachable | validated
+    required_permissions: list[str] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+    data_format_compatible: bool = True
 
     def as_finding(self) -> Finding:
         hops = " -> ".join(step.tool for step in self.path)
@@ -124,18 +160,30 @@ class Chain(BaseModel):
             severity=self.severity,
             confidence=self.confidence,
             title="Cross-server toxic data flow",
-            message=f"Potential data exfiltration chain: {hops}",
-            evidence={"path": [step.model_dump() for step in self.path], "flow_type": self.flow_type},
+            message=f"Potential data exfiltration chain ({self.path_status}): {hops}",
+            evidence={
+                "path": [step.model_dump() for step in self.path],
+                "flow_type": self.flow_type,
+                "path_status": self.path_status,
+                "required_permissions": self.required_permissions,
+                "assumptions": self.assumptions,
+                "data_format_compatible": self.data_format_compatible,
+            },
         )
 
 
 class ScanResult(BaseModel):
     """The full, serialisable output of a scan."""
 
+    scan_id: str | None = None
     scanner_version: str
-    started_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    rule_catalog_version: str = ""
+    started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     finished_at: datetime | None = None
     mode: str = "static"
+    completeness: str = "complete"
+    skipped_checks: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
     servers: list[ServerModel] = Field(default_factory=list)
     findings: list[Finding] = Field(default_factory=list)
     chains: list[Chain] = Field(default_factory=list)

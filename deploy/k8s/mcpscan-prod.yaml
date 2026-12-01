@@ -1,0 +1,116 @@
+# Kubernetes production manifest for MCPScan SaaS (API + static-only Worker + NetworkPolicies).
+# Managed Postgres & Redis connection strings must be injected via Secret `mcpscan-secrets`.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcpscan
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcpscan-api
+  namespace: mcpscan
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mcpscan-api
+  template:
+    metadata:
+      labels:
+        app: mcpscan-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: api
+          image: ghcr.io/harshit-goel-07/mcpscan:latest
+          args: ["uvicorn", "mcpscan.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: mcpscan-secrets
+          env:
+            - name: MCPSCAN_COOKIE_SECURE
+              value: "true"
+            - name: MCPSCAN_ALLOW_REMOTE_LLM
+              value: "false"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mcpscan-worker
+  namespace: mcpscan
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mcpscan-worker
+  template:
+    metadata:
+      labels:
+        app: mcpscan-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: worker
+          image: ghcr.io/harshit-goel-07/mcpscan:latest
+          command: ["python", "-m", "mcpscan.worker"]
+          envFrom:
+            - secretRef:
+                name: mcpscan-secrets
+          env:
+            - name: MCPSCAN_ALLOW_REMOTE_LLM
+              value: "false"
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcpscan-api
+  namespace: mcpscan
+spec:
+  selector:
+    app: mcpscan-api
+  ports:
+    - port: 80
+      targetPort: 8080

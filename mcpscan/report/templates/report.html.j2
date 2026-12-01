@@ -96,7 +96,7 @@
         <span><span style="color:#f43f5e;font-weight:bold;">══&gt;</span> <strong>Cross-Server Toxic Flow</strong></span>
       </div>
       <div class="mermaid">
-{{ mermaid | safe }}
+{{ mermaid }}
       </div>
     </div>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
@@ -106,8 +106,8 @@
           mermaid.initialize({
             startOnLoad: true,
             theme: "dark",
-            securityLevel: "loose",
-            flowchart: { curve: "basis", htmlLabels: true }
+            securityLevel: "strict",
+            flowchart: { curve: "basis", htmlLabels: false }
           });
         }
       });

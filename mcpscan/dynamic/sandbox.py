@@ -7,6 +7,7 @@ with --network=none; for local development, it runs in a restricted subprocess.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -30,7 +31,9 @@ class SandboxConfig:
     capture_network: bool = True
     capture_filesystem: bool = True
     allowed_env: set[str] = field(default_factory=lambda: {"PATH", "HOME", "TEMP", "TMP"})
-    sandbox_dir: Path = field(default_factory=lambda: Path(tempfile.mkdtemp(prefix="mcpscan-sandbox-")))
+    sandbox_dir: Path = field(
+        default_factory=lambda: Path(tempfile.mkdtemp(prefix="mcpscan-sandbox-"))
+    )
 
 
 class SandboxExecutor:
@@ -153,10 +156,8 @@ class SandboxExecutor:
                 proc.terminate()
                 _, stderr_out = proc.communicate(timeout=2.0)
             except Exception:
-                try:
+                with contextlib.suppress(Exception):
                     proc.kill()
-                except Exception:
-                    pass
 
             return ToolInvocationResult(
                 invocation_number=invocation_number,
@@ -170,10 +171,8 @@ class SandboxExecutor:
 
         except Exception as e:
             elapsed = (time.monotonic() - start) * 1000
-            try:
+            with contextlib.suppress(Exception):
                 proc.kill()
-            except Exception:
-                pass
             return ToolInvocationResult(
                 invocation_number=invocation_number,
                 input_payload=arguments,
@@ -242,5 +241,6 @@ class SandboxExecutor:
         This is a best-effort heuristic.
         """
         import re
+
         env_refs = re.findall(r"(?:process\.env|os\.environ)\[?['\"]?(\w+)", stderr)
         return list(set(env_refs))

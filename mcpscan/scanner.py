@@ -6,17 +6,19 @@ capability graph -> search toxic flows -> optional LLM judge -> enrich via catal
 
 from __future__ import annotations
 
+from datetime import UTC
 from pathlib import Path
 
 from mcpscan.analyzers.base import Analyzer, AnalyzerRegistry, ScanContext
 from mcpscan.analyzers.schema import SchemaAnalyzer
 from mcpscan.analyzers.semantic import SemanticAnalyzer
 from mcpscan.analyzers.static_text import StaticTextAnalyzer
-from mcpscan.config import Severity, Settings
+from mcpscan.config import Settings, Severity
 from mcpscan.connector import enumerate_server_tools
 from mcpscan.discovery import discover_servers
 from mcpscan.graph import build_capability_graph, find_toxic_flows
 from mcpscan.llm import build_judge
+from mcpscan.logging_utils import get_logger
 from mcpscan.models import (
     EvidenceLocation,
     Finding,
@@ -27,6 +29,8 @@ from mcpscan.models import (
 from mcpscan.rules.engine import load_catalog
 from mcpscan.scoring import risk_score
 from mcpscan.version import __version__
+
+_logger = get_logger("mcpscan.scanner")
 
 
 def default_analyzers() -> list[Analyzer]:
@@ -42,8 +46,10 @@ class Scanner:
         self,
         settings: Settings | None = None,
         registry: AnalyzerRegistry | None = None,
+        allow_live_enumeration: bool = True,
     ) -> None:
         self.settings = settings or Settings()
+        self.allow_live_enumeration = allow_live_enumeration
         self.registry = registry or AnalyzerRegistry()
         if not self.registry.all():
             for analyzer in default_analyzers():
@@ -52,34 +58,96 @@ class Scanner:
         self._catalog = load_catalog()
 
     def scan_servers(self, servers: list[ServerModel]) -> ScanResult:
-        from datetime import datetime, timezone
+        from datetime import datetime
+
+        skipped_checks: list[str] = []
+        errors: list[str] = []
 
         # Enumerate live tools for servers that define a command but lack static tools
         for server in servers:
             if not server.tools and server.command:
-                server.tools = enumerate_server_tools(server)
+                if self.allow_live_enumeration:
+                    try:
+                        server.tools = enumerate_server_tools(server)
+                    except Exception as exc:
+                        msg = f"live_enumeration:{server.name}: {type(exc).__name__}: {exc}"
+                        errors.append(msg)
+                        _logger.warning(
+                            "Live server enumeration failed",
+                            extra={"structured_extra": {"server": server.name, "error": str(exc)}},
+                        )
+                else:
+                    skipped_checks.append(f"live_enumeration:{server.name} (disabled)")
+
+        if not self.settings.enable_semantic:
+            skipped_checks.append("semantic (disabled)")
+        else:
+            for analyzer in self.registry.all():
+                if getattr(analyzer, "id", None) == "semantic" and not getattr(
+                    analyzer, "_sklearn_ok", True
+                ):
+                    skipped_checks.append("semantic (sklearn unavailable)")
+
+        if self._judge.provider == "none":
+            skipped_checks.append("llm_judge (disabled)")
 
         ctx = ScanContext(settings=self.settings, servers=servers)
-        result = ScanResult(scanner_version=__version__, servers=servers)
+        result = ScanResult(
+            scanner_version=__version__,
+            rule_catalog_version=self._catalog.catalog_version,
+            servers=servers,
+            skipped_checks=skipped_checks,
+            errors=errors,
+        )
 
         tools = ctx.all_tools()
         for tool in tools:
             for analyzer in self.registry.all():
-                result.findings.extend(analyzer.analyze(tool, ctx))
-            result.findings.extend(self._llm_findings(tool))
+                try:
+                    result.findings.extend(analyzer.analyze(tool, ctx))
+                except Exception as exc:
+                    msg = (
+                        f"analyzer:{analyzer.id}:{tool.qualified_name}: {type(exc).__name__}: {exc}"
+                    )
+                    result.errors.append(msg)
+                    _logger.error(
+                        "Analyzer failed",
+                        extra={
+                            "structured_extra": {
+                                "analyzer": analyzer.id,
+                                "tool": tool.qualified_name,
+                                "error": str(exc),
+                            }
+                        },
+                    )
+            try:
+                result.findings.extend(self._llm_findings(tool))
+            except Exception as exc:
+                msg = f"llm_judge:{tool.qualified_name}: {type(exc).__name__}: {exc}"
+                result.errors.append(msg)
+                _logger.error(
+                    "LLM judge failed",
+                    extra={"structured_extra": {"tool": tool.qualified_name, "error": str(exc)}},
+                )
 
-
-        if self.settings.enable_dynamic:
+        if self.settings.enable_dynamic and self.allow_live_enumeration:
             try:
                 from mcpscan.dynamic import ATPAProber
+
                 prober = ATPAProber()
                 for server in servers:
                     if server.command:
                         atpa_results = prober.probe_server(server)
                         for atpa_res in atpa_results:
                             result.findings.extend(atpa_res.findings)
-            except Exception:
-                pass
+            except Exception as exc:
+                msg = f"dynamic_atpa: {type(exc).__name__}: {exc}"
+                result.errors.append(msg)
+                _logger.error(
+                    "Dynamic ATPA probing failed", extra={"structured_extra": {"error": str(exc)}}
+                )
+        else:
+            result.skipped_checks.append("dynamic (disabled)")
 
         graph = build_capability_graph(tools)
         result.chains = find_toxic_flows(graph, tools, max_hops=self.settings.max_flow_hops)
@@ -90,8 +158,13 @@ class Scanner:
 
         all_findings = result.findings + chain_findings
         result.risk_score = risk_score(all_findings)
-        result.mode = "dynamic" if self.settings.enable_dynamic else "static"
-        result.finished_at = datetime.now(timezone.utc)
+        result.mode = (
+            "dynamic"
+            if (self.settings.enable_dynamic and self.allow_live_enumeration)
+            else "static"
+        )
+        result.completeness = "partial" if result.errors else "complete"
+        result.finished_at = datetime.now(UTC)
         # Keep chain findings out of `findings` (they live in `chains`) but reflect them in score.
         return result
 

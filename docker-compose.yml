@@ -1,12 +1,69 @@
-# Server mode: API + optional local LLM judge (Ollama) + optional Neo4j graph store.
+# Server mode: API + PostgreSQL + Redis (plus optional local LLM / Neo4j profiles).
 services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-mcpscan}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mcpscan_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-mcpscan}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mcpscan}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   api:
     build: .
     entrypoint: ["uvicorn", "mcpscan.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       MCPSCAN_LLM_PROVIDER: none
+      MCPSCAN_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mcpscan}:${POSTGRES_PASSWORD:-mcpscan_dev_change_me}@postgres:5432/${POSTGRES_DB:-mcpscan}
+      MCPSCAN_REDIS_URL: redis://redis:6379/0
+      MCPSCAN_COOKIE_SECURE: ${MCPSCAN_COOKIE_SECURE:-false}
     ports:
       - "8080:8080"
+
+  worker:
+    build: .
+    entrypoint: ["python", "-m", "mcpscan.worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MCPSCAN_LLM_PROVIDER: none
+      MCPSCAN_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mcpscan}:${POSTGRES_PASSWORD:-mcpscan_dev_change_me}@postgres:5432/${POSTGRES_DB:-mcpscan}
+      MCPSCAN_REDIS_URL: redis://redis:6379/0
+
+  notification-worker:
+    build: .
+    entrypoint: ["python", "-m", "mcpscan.notifications"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      MCPSCAN_LLM_PROVIDER: none
+      MCPSCAN_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mcpscan}:${POSTGRES_PASSWORD:-mcpscan_dev_change_me}@postgres:5432/${POSTGRES_DB:-mcpscan}
+      MCPSCAN_REDIS_URL: redis://redis:6379/0
 
   # Optional: local LLM judge. Enable by setting MCPSCAN_LLM_PROVIDER=ollama on the api service.
   ollama:
@@ -28,4 +85,5 @@ services:
       - "7687:7687"
 
 volumes:
+  pgdata:
   ollama:

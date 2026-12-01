@@ -52,17 +52,19 @@ def _parse_server(name: str, raw: dict[str, Any], source: str) -> ServerModel:
     command_str = cmd
     if cmd and raw_args:
         command_str = " ".join([cmd, *raw_args])
+    raw_url = raw.get("url")
+    url_str = str(raw_url).strip() if isinstance(raw_url, str) and raw_url.strip() else None
     tools = [_parse_tool(name, t) for t in raw.get("tools", []) if isinstance(t, dict)]
     return ServerModel(
         name=name,
         transport=_parse_transport(raw),
         source_config=source,
+        url=url_str,
         command=command_str,
         args=raw_args,
         env=raw_env,
         tools=tools,
     )
-
 
 
 def load_config_file(path: Path) -> list[ServerModel]:

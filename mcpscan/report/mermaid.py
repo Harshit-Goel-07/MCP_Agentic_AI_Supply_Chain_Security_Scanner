@@ -89,7 +89,9 @@ def graph_to_mermaid(graph: nx.DiGraph) -> str:
             lines.append("    end")
     else:
         # Single-server setup: tier logically into Ingress, Operations, and Egress
-        ingress = [n for n in target_nodes if node_classes.get(node_ids[n]) in ("sensitive", "untrusted")]
+        ingress = [
+            n for n in target_nodes if node_classes.get(node_ids[n]) in ("sensitive", "untrusted")
+        ]
         ops = [n for n in target_nodes if node_classes.get(node_ids[n]) == "write"]
         egress = [n for n in target_nodes if node_classes.get(node_ids[n]) in ("egress", "normal")]
 
@@ -118,9 +120,9 @@ def graph_to_mermaid(graph: nx.DiGraph) -> str:
     for source, target, data in graph.edges(data=True):
         if source in node_ids and target in node_ids:
             if data.get("cross_server"):
-                lines.append(f'    {node_ids[source]} ==>|🚨 Cross-Server Flow| {node_ids[target]}')
+                lines.append(f"    {node_ids[source]} ==>|🚨 Cross-Server Flow| {node_ids[target]}")
             else:
-                lines.append(f'    {node_ids[source]} --> {node_ids[target]}')
+                lines.append(f"    {node_ids[source]} --> {node_ids[target]}")
 
     # Apply classes
     for nid, cls in node_classes.items():
@@ -129,4 +131,3 @@ def graph_to_mermaid(graph: nx.DiGraph) -> str:
         lines.append(f"    class {','.join(tier_subgraphs)} tier")
 
     return "\n".join(lines)
-

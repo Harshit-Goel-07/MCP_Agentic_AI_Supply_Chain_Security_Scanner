@@ -48,21 +48,26 @@ def test_drift_detection() -> None:
 
 
 def test_cli_subcommands() -> None:
-    from typer.testing import CliRunner
     from mcpscan.cli import app
+    from typer.testing import CliRunner
 
     runner = CliRunner()
     assert runner.invoke(app, ["--help"]).exit_code == 0
     assert runner.invoke(app, ["version"]).exit_code == 0
     assert runner.invoke(app, ["rules"]).exit_code == 0
-    
+
     benign_path = str(EXAMPLES / "benign.mcp.json")
     poisoned_path = str(EXAMPLES / "poisoned.mcp.json")
     confused_path = str(EXAMPLES / "confused_deputy.mcp.json")
     assert runner.invoke(app, ["scan", "--targets", benign_path]).exit_code == 0
     assert runner.invoke(app, ["scan", "--targets", poisoned_path]).exit_code == 1
     # Confused deputy has HIGH max severity, so fail_on=critical exits 0
-    assert runner.invoke(app, ["scan", "--targets", confused_path, "--format", "json", "--fail-on", "critical"]).exit_code == 0
+    assert (
+        runner.invoke(
+            app, ["scan", "--targets", confused_path, "--format", "json", "--fail-on", "critical"]
+        ).exit_code
+        == 0
+    )
 
     # Test history commands
     assert runner.invoke(app, ["history"]).exit_code == 0
@@ -84,6 +89,7 @@ def test_scan_live_mcp_server() -> None:
 
 def test_semantic_analyzer_e2e() -> None:
     from mcpscan.config import Settings
+
     scanner = Scanner(settings=Settings(enable_semantic=True))
     result = scanner.scan_targets([EXAMPLES / "poisoned.mcp.json"])
     assert any(f.rule_id == "MCP-TP-002" for f in result.findings)
@@ -91,16 +97,18 @@ def test_semantic_analyzer_e2e() -> None:
 
 def test_api_endpoints() -> None:
     from fastapi.testclient import TestClient
-    from mcpscan.api.app import app
+    from mcpscan.api.app import create_app
+    from mcpscan.config import Settings
 
+    app = create_app(Settings(api_key="test-e2e-key"))
     client = TestClient(app)
     res_health = client.get("/healthz")
     assert res_health.status_code == 200
     assert res_health.json()["status"] == "ok"
 
-    res_rules = client.get("/api/v1/rules")
+    res_unauth = client.get("/api/v1/rules")
+    assert res_unauth.status_code == 401
+
+    res_rules = client.get("/api/v1/rules", headers={"X-API-Key": "test-e2e-key"})
     assert res_rules.status_code == 200
     assert len(res_rules.json()["rules"]) > 0
-
-
-

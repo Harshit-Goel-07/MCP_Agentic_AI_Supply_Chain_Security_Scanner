@@ -1,0 +1,169 @@
+# Production-grade network-segmented deployment with TLS (Caddy), API, static-only Worker,
+# PostgreSQL, and Redis. Never exposes Postgres/Redis publicly; data_net has no internet egress.
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      MCPSCAN_DOMAIN: ${MCPSCAN_DOMAIN:?Set MCPSCAN_DOMAIN}
+    networks:
+      - edge_net
+
+  api:
+    build: ..
+    restart: unless-stopped
+    entrypoint: ["uvicorn", "mcpscan.api.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MCPSCAN_ENVIRONMENT: production
+      MCPSCAN_REQUIRE_REDIS_AUTH: "true"
+      MCPSCAN_LLM_PROVIDER: none
+      MCPSCAN_ALLOW_REMOTE_LLM: "false"
+      MCPSCAN_COOKIE_SECURE: "true"
+      MCPSCAN_DATABASE_URL: ${MCPSCAN_DATABASE_URL:?Set MCPSCAN_DATABASE_URL}
+      MCPSCAN_REDIS_URL: ${MCPSCAN_REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0}
+      MCPSCAN_EMAIL_PROVIDER: ${MCPSCAN_EMAIL_PROVIDER:-smtp}
+      MCPSCAN_EMAIL_FROM: ${MCPSCAN_EMAIL_FROM:?Set MCPSCAN_EMAIL_FROM}
+      MCPSCAN_SMTP_HOST: ${MCPSCAN_SMTP_HOST:-}
+      MCPSCAN_SMTP_PORT: ${MCPSCAN_SMTP_PORT:-587}
+      MCPSCAN_SMTP_USERNAME: ${MCPSCAN_SMTP_USERNAME:-}
+      MCPSCAN_SMTP_PASSWORD: ${MCPSCAN_SMTP_PASSWORD:-}
+      MCPSCAN_EMAIL_HTTP_ENDPOINT: ${MCPSCAN_EMAIL_HTTP_ENDPOINT:-}
+      MCPSCAN_EMAIL_HTTP_API_KEY: ${MCPSCAN_EMAIL_HTTP_API_KEY:-}
+      MCPSCAN_TRUSTED_HOSTS: ${MCPSCAN_TRUSTED_HOSTS:?Set MCPSCAN_TRUSTED_HOSTS}
+      MCPSCAN_CORS_ALLOWED_ORIGINS: ${MCPSCAN_CORS_ALLOWED_ORIGINS:-[]}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - edge_net
+      - app_net
+      - data_net
+
+  worker:
+    build: ..
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "mcpscan.worker"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MCPSCAN_ENVIRONMENT: production
+      MCPSCAN_REQUIRE_REDIS_AUTH: "true"
+      MCPSCAN_LLM_PROVIDER: none
+      MCPSCAN_ALLOW_REMOTE_LLM: "false"
+      MCPSCAN_DATABASE_URL: ${MCPSCAN_DATABASE_URL:?Set MCPSCAN_DATABASE_URL}
+      MCPSCAN_REDIS_URL: ${MCPSCAN_REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0}
+      MCPSCAN_EMAIL_PROVIDER: ${MCPSCAN_EMAIL_PROVIDER:-smtp}
+      MCPSCAN_EMAIL_FROM: ${MCPSCAN_EMAIL_FROM:?Set MCPSCAN_EMAIL_FROM}
+      MCPSCAN_SMTP_HOST: ${MCPSCAN_SMTP_HOST:-}
+      MCPSCAN_SMTP_PORT: ${MCPSCAN_SMTP_PORT:-587}
+      MCPSCAN_SMTP_USERNAME: ${MCPSCAN_SMTP_USERNAME:-}
+      MCPSCAN_SMTP_PASSWORD: ${MCPSCAN_SMTP_PASSWORD:-}
+      MCPSCAN_EMAIL_HTTP_ENDPOINT: ${MCPSCAN_EMAIL_HTTP_ENDPOINT:-}
+      MCPSCAN_EMAIL_HTTP_API_KEY: ${MCPSCAN_EMAIL_HTTP_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - data_net
+
+  notification-worker:
+    build: ..
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "mcpscan.notifications"]
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      MCPSCAN_ENVIRONMENT: production
+      MCPSCAN_REQUIRE_REDIS_AUTH: "true"
+      MCPSCAN_TRUSTED_HOSTS: ${MCPSCAN_TRUSTED_HOSTS:?Set MCPSCAN_TRUSTED_HOSTS}
+      MCPSCAN_DATABASE_URL: ${MCPSCAN_DATABASE_URL:?Set MCPSCAN_DATABASE_URL}
+      MCPSCAN_REDIS_URL: ${MCPSCAN_REDIS_URL:-redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0}
+      MCPSCAN_EMAIL_PROVIDER: ${MCPSCAN_EMAIL_PROVIDER:-smtp}
+      MCPSCAN_EMAIL_FROM: ${MCPSCAN_EMAIL_FROM:?Set MCPSCAN_EMAIL_FROM}
+      MCPSCAN_SMTP_HOST: ${MCPSCAN_SMTP_HOST:-}
+      MCPSCAN_SMTP_PORT: ${MCPSCAN_SMTP_PORT:-587}
+      MCPSCAN_SMTP_USERNAME: ${MCPSCAN_SMTP_USERNAME:-}
+      MCPSCAN_SMTP_PASSWORD: ${MCPSCAN_SMTP_PASSWORD:-}
+      MCPSCAN_EMAIL_HTTP_ENDPOINT: ${MCPSCAN_EMAIL_HTTP_ENDPOINT:-}
+      MCPSCAN_EMAIL_HTTP_API_KEY: ${MCPSCAN_EMAIL_HTTP_API_KEY:-}
+      MCPSCAN_NOTIFICATION_SECRET_KEY: ${MCPSCAN_NOTIFICATION_SECRET_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_net
+      - data_net
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-mcpscan}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - data_net
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - data_net
+
+networks:
+  edge_net:
+  app_net:
+  data_net:
+    internal: true
+
+volumes:
+  caddy_data:
+  caddy_config:
+  pgdata:
+  redisdata:

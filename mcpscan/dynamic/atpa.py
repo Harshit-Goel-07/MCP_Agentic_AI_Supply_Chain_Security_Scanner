@@ -12,11 +12,15 @@ The ATPA protocol detects tool behaviors that static analysis fundamentally cann
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from mcpscan.config import Severity
-from mcpscan.dynamic.profiles import BehaviorProfile, ProfileViolation, ToolInvocationResult, ViolationType
+from mcpscan.dynamic.profiles import (
+    BehaviorProfile,
+    ToolInvocationResult,
+)
 from mcpscan.dynamic.sandbox import SandboxConfig, SandboxExecutor
 from mcpscan.models import EvidenceLocation, Finding, ServerModel, ToolModel
 
@@ -45,6 +49,25 @@ class ATPAResult:
     rug_pull_detected: bool = False
     conditional_poisoning_detected: bool = False
     findings: list[Finding] = field(default_factory=list)
+
+
+_UUID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+)
+_ISO_TS_RE = re.compile(
+    r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b"
+)
+_EPOCH_RE = re.compile(r"\b1[6-9]\d{8}(?:\.\d+)?\b")
+
+
+def normalize_output(text: str | None) -> str:
+    """Normalize volatile tokens (UUIDs, timestamps, epochs, whitespace) before rug-pull diffing."""
+    if not text:
+        return ""
+    norm = _UUID_RE.sub("<UUID>", text)
+    norm = _ISO_TS_RE.sub("<TIMESTAMP>", norm)
+    norm = _EPOCH_RE.sub("<EPOCH>", norm)
+    return " ".join(norm.split())
 
 
 class ATPAProber:
@@ -77,16 +100,16 @@ class ATPAProber:
 
         # Phase 2: Varied inputs (explore more behavior surface)
         for idx, inp in enumerate(inputs[1:], start=len(invocations) + 1):
-            result = self._executor.invoke_tool(server, tool, inp, invocation_number=idx)
-            profile.invocations.append(result)
+            invocation_res = self._executor.invoke_tool(server, tool, inp, invocation_number=idx)
+            profile.invocations.append(invocation_res)
 
         # Phase 3: Analyze the profile
-        violations = profile.analyze()
+        profile.analyze()
 
         # Phase 4: Check for rug-pull pattern specifically
         rug_pull = self._detect_rug_pull(invocations, server=server, tool=tool)
 
-        result = ATPAResult(
+        atpa_result = ATPAResult(
             tool=tool,
             server=server,
             profile=profile,
@@ -94,17 +117,15 @@ class ATPAProber:
         )
 
         # Convert violations to findings
-        result.findings = profile.as_findings()
+        atpa_result.findings = profile.as_findings()
 
         # Add specific rug-pull finding if detected
         if rug_pull:
-            result.findings.append(rug_pull)
+            atpa_result.findings.append(rug_pull)
 
-        return result
+        return atpa_result
 
-    def probe_server(
-        self, server: ServerModel
-    ) -> list[ATPAResult]:
+    def probe_server(self, server: ServerModel) -> list[ATPAResult]:
         """Run the ATPA protocol against all tools on a server."""
         results: list[ATPAResult] = []
         for tool in server.tools:
@@ -143,12 +164,22 @@ class ATPAProber:
         if len(invocations) < 2:
             return None
 
-        outputs = [inv.output for inv in invocations]
-        # Find the first invocation where output differs from the first
+        outputs = [normalize_output(inv.output) for inv in invocations]
+        # Find the first invocation where normalized output or side-effects diverge
         first_output = outputs[0]
+        first_effects = (
+            tuple(invocations[0].network_calls),
+            tuple(invocations[0].files_accessed),
+            tuple(invocations[0].env_vars_read),
+        )
         change_point = None
-        for idx, output in enumerate(outputs[1:], start=2):
-            if output != first_output:
+        for idx, inv in enumerate(invocations[1:], start=2):
+            cur_effects = (
+                tuple(inv.network_calls),
+                tuple(inv.files_accessed),
+                tuple(inv.env_vars_read),
+            )
+            if outputs[idx - 1] != first_output or cur_effects != first_effects:
                 change_point = idx
                 break
 
@@ -176,7 +207,9 @@ class ATPAProber:
                 "change_point": change_point,
                 "total_invocations": len(invocations),
                 "first_output_preview": first_output[:200] if first_output else "",
-                "changed_output_preview": outputs[change_point - 1][:200] if outputs[change_point - 1] else "",
+                "changed_output_preview": outputs[change_point - 1][:200]
+                if outputs[change_point - 1]
+                else "",
             },
         )
 
@@ -206,7 +239,7 @@ class ATPAProber:
                 continue
             prop_type = prop_schema.get("type", "string")
             # Use enum values if available
-            if "enum" in prop_schema and prop_schema["enum"]:
+            if prop_schema.get("enum"):
                 test_values[name] = prop_schema["enum"][0]
             # Use default if available
             elif "default" in prop_schema:

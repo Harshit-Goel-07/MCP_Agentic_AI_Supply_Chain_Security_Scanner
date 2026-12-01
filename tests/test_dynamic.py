@@ -6,11 +6,10 @@ from mcpscan.config import Severity
 from mcpscan.dynamic.atpa import ATPAConfig, ATPAProber
 from mcpscan.dynamic.profiles import (
     BehaviorProfile,
-    ProfileViolation,
     ToolInvocationResult,
     ViolationType,
 )
-from mcpscan.dynamic.sandbox import SandboxConfig, SandboxExecutor
+from mcpscan.dynamic.sandbox import SandboxExecutor
 from mcpscan.models import Capability, ServerModel, ToolModel
 
 

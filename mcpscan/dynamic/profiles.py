@@ -8,14 +8,14 @@ anomalies when actual behavior diverges. This is the bridge between capability a
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from mcpscan.config import Severity
 from mcpscan.models import Capability, EvidenceLocation, Finding, ToolModel
 
 
-class ViolationType(str, Enum):
+class ViolationType(StrEnum):
     """Categories of behavioral violations."""
 
     UNDECLARED_NETWORK = "undeclared_network"
@@ -105,8 +105,7 @@ class BehaviorProfile:
         violations: list[ProfileViolation] = []
         for inv in self.invocations:
             suspicious = [
-                f for f in inv.files_accessed
-                if any(s in f.lower() for s in sensitive_paths)
+                f for f in inv.files_accessed if any(s in f.lower() for s in sensitive_paths)
             ]
             if suspicious:
                 violations.append(
@@ -132,8 +131,7 @@ class BehaviorProfile:
         violations: list[ProfileViolation] = []
         for inv in self.invocations:
             suspicious = [
-                v for v in inv.env_vars_read
-                if any(s in v.upper() for s in sensitive_env)
+                v for v in inv.env_vars_read if any(s in v.upper() for s in sensitive_env)
             ]
             if suspicious:
                 violations.append(
@@ -161,6 +159,7 @@ class BehaviorProfile:
         # Group invocations by identical input
         by_input: dict[str, list[ToolInvocationResult]] = {}
         import json
+
         for inv in self.invocations:
             key = json.dumps(inv.input_payload, sort_keys=True)
             by_input.setdefault(key, []).append(inv)

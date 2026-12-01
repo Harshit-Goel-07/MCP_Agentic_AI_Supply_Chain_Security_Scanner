@@ -8,8 +8,8 @@ that behave differently at runtime than their descriptions claim, including:
 - **Behavioral drift** tools whose outputs diverge from expected patterns.
 """
 
-from mcpscan.dynamic.sandbox import SandboxExecutor
 from mcpscan.dynamic.atpa import ATPAProber
 from mcpscan.dynamic.profiles import BehaviorProfile, ProfileViolation
+from mcpscan.dynamic.sandbox import SandboxExecutor
 
-__all__ = ["SandboxExecutor", "ATPAProber", "BehaviorProfile", "ProfileViolation"]
+__all__ = ["ATPAProber", "BehaviorProfile", "ProfileViolation", "SandboxExecutor"]
