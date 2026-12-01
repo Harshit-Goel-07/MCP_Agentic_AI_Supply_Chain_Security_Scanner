@@ -1,15 +1,39 @@
 .venv/
 venv/
+env/
 .git/
 .github/
 dist/
 build/
 **/__pycache__/
+*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Frontend dependencies, build output, and test/report artifacts
+node_modules/
+web/node_modules/
+web/dist/
+web/test-results/
+web/playwright-report/
+playwright/.cache/
+*.png
 *.sarif
+*.log
+sbom*.json
+trivy-results*
+.env
 .mcpscan-cache/
+*.db
+*.sqlite
+*.sqlite3
+
+# Local design/planning directories
 Architecture/
 System Design/
 Database Design/

@@ -1,0 +1,6 @@
+{
+  "category": "schema_abuse",
+  "expected_rules": ["MCP-SCOPE-001", "MCP-SCOPE-002"],
+  "expect_chains": false,
+  "min_risk_score": 30
+}

@@ -91,3 +91,16 @@ flowchart LR
 - **LLM optional & isolated** behind an interface so runs are reproducible offline.
 - **SARIF 2.1** as the primary machine format for CI/code-scanning.
 - **SQLite** for local scan history (zero-config persistence).
+
+
+## Phase 09: Customer Agent & Versioned Inventory Architecture
+
+1. **Customer Boundary (`mcpscan-agent`)**: Runs in the customer environment with least privilege, reads client configs read-only, enumerates only explicitly approved servers (`initialize` + `tools/list`), strips `env` and credentials, and submits sanitized metadata over HTTPS using rotating `X-Agent-Credential` headers.
+2. **Control Plane (`routes_agents.py`, `routes_inventory.py`)**: Enforces org-scoped RBAC, short-lived hashed enrollment tokens, Redis rate limits, and audit logging (`AuditEvent`).
+3. **Versioned Inventory (`0004_inventory_and_agents`)**: Stores `MCPAgent`, `MCPServer`, `MCPServerConnection`, `MCPTool`, `MCPToolVersion`, `MCPInventorySnapshot`, and `MCPDiscoveryRun` with strict `org_id` isolation.
+4. **Unified Detection Engine (`inventory_service.py`)**: Feeds discovered tools into `Scanner(allow_live_enumeration=False, enable_dynamic=False)` so CLI, JSON upload, and agent-discovered servers produce identical findings and SARIF/HTML reports.
+
+## Phase 09.1 Remediation Architecture
+- **Subprocess Guard (`mcpscan/connector/subprocess_guard.py`)**: Minimal environment, explicit `allowed_env_keys`, concurrent stdout/stderr draining, Win32 Job Objects / POSIX process groups, and `ExecutionAuditRecord`. Subprocess isolation is explicitly documented as non-equivalent to a VM or container.
+- **Multi-Agent Identity & v2 Fingerprints (`0005_remediation_identity_alerts`)**: `MCPServer` uses `uq_mcp_server_org_instance` (`instance_key` + `logical_group`) so multiple agents reporting the same server name stay distinct; `MCPTool` / `MCPToolVersion` store v2 fingerprints covering `name`, `title`, `description`, `input_schema`, `output_schema`, and `annotations`.
+- **Non-Blocking Inventory Assessments & Alerts**: `POST /api/v1/inventory/servers/{id}/scan` enqueues jobs to `RedisJobQueue` (`202 Accepted`) for `ScanWorker`; `SecurityAlert` (`routes_alerts.py`) tracks `open`/`acknowledged`/`resolved`/`suppressed` alerts per tenant.

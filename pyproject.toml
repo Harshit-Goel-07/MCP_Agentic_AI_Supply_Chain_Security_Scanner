@@ -34,6 +34,13 @@ dependencies = [
 api = [
     "fastapi>=0.111",
     "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary]>=3.2",
+    "pwdlib[argon2]>=0.2",
+    "pyotp>=2.9",
+    "redis>=5.0",
+    "email-validator>=2.2",
 ]
 semantic = [
     "scikit-learn>=1.5",
@@ -45,14 +52,15 @@ dev = [
     "ruff>=0.5.0",
     "mypy>=1.10",
     "types-PyYAML>=6.0",
+    "fakeredis>=2.23",
 ]
 
 [project.scripts]
 mcpscan = "mcpscan.cli:app"
 
 [project.urls]
-Homepage = "https://github.com/your-org/mcpscan"
-Documentation = "https://github.com/your-org/mcpscan#readme"
+Homepage = "https://github.com/Harshit-Goel-07/MCP_Agentic_AI_Supply_Chain_Security_Scanner"
+Documentation = "https://github.com/Harshit-Goel-07/MCP_Agentic_AI_Supply_Chain_Security_Scanner#readme"
 
 [tool.hatch.build.targets.wheel]
 packages = ["mcpscan"]
@@ -77,6 +85,10 @@ warn_unused_ignores = true
 disallow_untyped_defs = true
 plugins = ["pydantic.mypy"]
 exclude = ["tests/"]
+
+[[tool.mypy.overrides]]
+module = ["networkx", "networkx.*", "sklearn", "sklearn.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

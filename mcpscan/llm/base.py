@@ -144,7 +144,11 @@ class ClaudeJudge:
     def __init__(self, settings: Settings) -> None:
         import os
 
-        self._model = settings.llm_model if settings.llm_model != "qwen2.5-coder" else "claude-3-5-haiku-latest"
+        self._model = (
+            settings.llm_model
+            if settings.llm_model != "qwen2.5-coder"
+            else "claude-3-5-haiku-latest"
+        )
         self._api_key = settings.llm_api_key or os.environ.get("ANTHROPIC_API_KEY", "")
         self._cache = ResponseCache(settings.llm_cache_dir)
 
@@ -180,8 +184,13 @@ class ClaudeJudge:
 
 
 def build_judge(settings: Settings) -> LLMJudge:
-    """Construct the configured judge. Falls back to :class:`NullJudge`."""
+    """Construct the configured judge. Falls back to :class:`NullJudge`.
 
+    Remote/outbound LLM providers require ``settings.allow_remote_llm=True`` so untrusted
+    public API requests cannot trigger outbound calls unless explicitly enabled by an operator.
+    """
+    if settings.llm_provider == LLMProvider.NONE or not settings.allow_remote_llm:
+        return NullJudge()
     if settings.llm_provider == LLMProvider.OLLAMA:
         return OllamaJudge(settings)
     if settings.llm_provider == LLMProvider.OPENAI:
@@ -189,4 +198,3 @@ def build_judge(settings: Settings) -> LLMJudge:
     if settings.llm_provider == LLMProvider.CLAUDE:
         return ClaudeJudge(settings)
     return NullJudge()
-

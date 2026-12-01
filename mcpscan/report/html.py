@@ -25,7 +25,7 @@ def _env() -> Environment:
 
 def render_html(result: ScanResult, mermaid: str = "") -> str:
     env = _env()
-    template = env.from_string(env.globals["_template_text"])
+    template = env.from_string(str(env.globals["_template_text"]))
     return template.render(
         result=result,
         counts=result.severity_counts(),

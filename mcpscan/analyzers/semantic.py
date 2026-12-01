@@ -10,6 +10,8 @@ scanner remains runnable offline with zero heavy dependencies.
 
 from __future__ import annotations
 
+from typing import Any
+
 from mcpscan.analyzers.base import ScanContext
 from mcpscan.config import Severity
 from mcpscan.models import EvidenceLocation, Finding, ToolModel
@@ -31,13 +33,13 @@ class SemanticAnalyzer:
     id = "semantic"
 
     def __init__(self) -> None:
-        self._vectorizer = None
-        self._matrix = None
+        self._vectorizer: Any = None
+        self._matrix: Any = None
         self._sklearn_ok = self._try_init()
 
     def _try_init(self) -> bool:
         try:
-            from sklearn.feature_extraction.text import TfidfVectorizer  # noqa: PLC0415
+            from sklearn.feature_extraction.text import TfidfVectorizer
 
             self._vectorizer = TfidfVectorizer(stop_words="english")
             self._matrix = self._vectorizer.fit_transform(_ARCHETYPES)
@@ -52,7 +54,7 @@ class SemanticAnalyzer:
         if not text or self._vectorizer is None or self._matrix is None:
             return []
 
-        from sklearn.metrics.pairwise import cosine_similarity  # noqa: PLC0415
+        from sklearn.metrics.pairwise import cosine_similarity
 
         vec = self._vectorizer.transform([text])
         scores = cosine_similarity(vec, self._matrix)[0]

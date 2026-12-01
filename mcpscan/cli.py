@@ -6,7 +6,6 @@ import json
 import sys
 import time
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -42,9 +41,9 @@ def _print_table(result: ScanResult) -> None:
     table.add_column("OWASP")
     table.add_column("Tool")
     table.add_column("Detail", overflow="fold")
-    
+
     sorted_findings = sorted(result.findings, key=lambda f: -f.severity.rank)
-    
+
     for finding in sorted_findings:
         table.add_row(
             f"[{_severity_style(finding.severity)}]{finding.severity.value.upper()}[/]",
@@ -54,7 +53,7 @@ def _print_table(result: ScanResult) -> None:
             finding.title,
         )
     console.print(table)
-    
+
     if result.chains:
         console.print(f"\n[bold]Toxic flows:[/] {len(result.chains)}")
         for chain in result.chains:
@@ -64,18 +63,32 @@ def _print_table(result: ScanResult) -> None:
 
 @app.command()
 def scan(
-    targets: str = typer.Option(".", "--targets", "-t", help="Comma-separated list of config files or directories."),
+    targets: str = typer.Option(
+        ".", "--targets", "-t", help="Comma-separated list of config files or directories."
+    ),
     fmt: str = typer.Option("table", "--format", "-f", help="Output format: table|sarif|json|html"),
-    out: Optional[str] = typer.Option(None, "--out", "-o", help="Output file path (for non-table formats)."),
-    fail_on: str = typer.Option("high", "--fail-on", help="Min severity for non-zero exit: info|low|medium|high|critical"),
-    include_clients: bool = typer.Option(False, "--include-clients", help="Scan known client configs."),
+    out: str | None = typer.Option(
+        None, "--out", "-o", help="Output file path (for non-table formats)."
+    ),
+    fail_on: str = typer.Option(
+        "high", "--fail-on", help="Min severity for non-zero exit: info|low|medium|high|critical"
+    ),
+    include_clients: bool = typer.Option(
+        False, "--include-clients", help="Scan known client configs."
+    ),
     semantic: bool = typer.Option(False, "--semantic", help="Enable semantic analysis."),
-    dynamic: bool = typer.Option(False, "--dynamic", help="Enable dynamic behavioral (ATPA) analysis."),
-    llm: Optional[str] = typer.Option(None, "--llm", help="LLM judge provider:model, e.g. 'ollama:qwen2.5-coder'."),
-    save_history: bool = typer.Option(True, "--save-history/--no-history", help="Save scan to history."),
+    dynamic: bool = typer.Option(
+        False, "--dynamic", help="Enable dynamic behavioral (ATPA) analysis."
+    ),
+    llm: str | None = typer.Option(
+        None, "--llm", help="LLM judge provider:model, e.g. 'ollama:qwen2.5-coder'."
+    ),
+    save_history: bool = typer.Option(
+        True, "--save-history/--no-history", help="Save scan to history."
+    ),
 ) -> None:
     """Scan MCP servers for supply-chain security issues."""
-    
+
     # 1. Parse Targets
     target_paths = [Path(t.strip()) for t in targets.split(",") if t.strip()]
     if not target_paths:
@@ -88,7 +101,7 @@ def scan(
     except ValueError:
         valid_opts = ", ".join([s.value for s in Severity])
         console.print(f"[red]Error: Invalid --fail-on '{fail_on}'. Must be one of: {valid_opts}[/]")
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1) from None
 
     # 3. Build Settings Overrides
     overrides: dict[str, object] = {
@@ -96,17 +109,18 @@ def scan(
         "enable_dynamic": dynamic,
         "fail_on": fail_severity,
     }
-    
+
     if llm:
         provider, _, model = llm.partition(":")
         try:
             overrides["llm_provider"] = LLMProvider(provider)
+            overrides["allow_remote_llm"] = True
             if model:
                 overrides["llm_model"] = model
         except ValueError:
             console.print(f"[red]Error: Unknown LLM provider '{provider}'.[/]")
-            raise typer.Exit(code=1)
-            
+            raise typer.Exit(code=1) from None
+
     settings = load_settings(**overrides)
 
     # 4. Execute Scan
@@ -115,12 +129,13 @@ def scan(
         result = scanner.scan_targets(target_paths, include_clients=include_clients)
     except Exception as e:
         console.print(f"[red]Critical Error during scan: {e}[/]")
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1) from e
 
     # 5. Save to History
     if save_history:
         try:
             from mcpscan.history import ScanStore
+
             store = ScanStore()
             scan_id = store.save(result)
             console.print(f"[dim]Scan saved to history: {scan_id}[/]")
@@ -142,8 +157,9 @@ def scan(
     elif fmt == "html":
         tools = [t for s in result.servers for t in s.tools]
         from mcpscan.graph import build_capability_graph
+
         mermaid = graph_to_mermaid(build_capability_graph(tools))
-        
+
         if out:
             write_html(result, Path(out), mermaid)
             console.print(f"[green]Wrote HTML report to {out}[/]")
@@ -157,7 +173,9 @@ def scan(
     # 7. Exit Code Logic
     max_sev = result.max_severity()
     if result.findings and max_sev.rank >= fail_severity.rank:
-        console.print(f"\n[red]Failing: Max severity {max_sev.value} >= Threshold {fail_severity.value}[/]")
+        console.print(
+            f"\n[red]Failing: Max severity {max_sev.value} >= Threshold {fail_severity.value}[/]"
+        )
         raise typer.Exit(code=1)
 
 
@@ -167,10 +185,10 @@ def diff(
     head: str = typer.Option(..., "--head", help="Path to new scan JSON."),
 ) -> None:
     """Diff two scan JSON files to detect tool drift (rug-pull)."""
-    
+
     base_path = Path(base)
     head_path = Path(head)
-    
+
     if not base_path.exists():
         console.print(f"[red]Error: Base file not found: {base_path}[/]")
         raise typer.Exit(code=1)
@@ -183,17 +201,17 @@ def diff(
         head_result = ScanResult.model_validate_json(head_path.read_text(encoding="utf-8"))
     except Exception as e:
         console.print(f"[red]Error parsing JSON files: {e}[/]")
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1) from e
 
     findings = diff_scans(base_result, head_result)
-    
+
     if not findings:
         console.print("[green]No tool drift detected.[/]")
         return
-        
+
     for finding in findings:
         console.print(f"[red]{finding.rule_id}[/] {finding.tool}: {finding.message}")
-        
+
     raise typer.Exit(code=1)
 
 
@@ -208,7 +226,9 @@ def rules() -> None:
     table.add_column("Category")
     table.add_column("Title")
     for rule in catalog.rules:
-        table.add_row(rule.id, rule.owasp_mcp_id, rule.default_severity.value, rule.category, rule.title)
+        table.add_row(
+            rule.id, rule.owasp_mcp_id, rule.default_severity.value, rule.category, rule.title
+        )
     console.print(table)
 
 
@@ -271,7 +291,9 @@ def history(
     else:
         scans = store.list_scans(limit)
         if not scans:
-            console.print("[dim]No scan history yet. Run 'mcpscan scan' to create your first scan.[/]")
+            console.print(
+                "[dim]No scan history yet. Run 'mcpscan scan' to create your first scan.[/]"
+            )
             store.close()
             return
         table = Table(title=f"Scan History (last {limit})")
@@ -299,19 +321,20 @@ def history(
 
 @app.command()
 def watch(
-    targets: str = typer.Option(".", "--targets", "-t", help="Comma-separated list of config files or directories."),
+    targets: str = typer.Option(
+        ".", "--targets", "-t", help="Comma-separated list of config files or directories."
+    ),
     interval: int = typer.Option(30, "--interval", "-i", help="Seconds between scans."),
     fail_on: str = typer.Option("critical", "--fail-on", help="Severity threshold for alerts."),
 ) -> None:
     """Continuously monitor MCP configs for changes and drift."""
-    import hashlib
 
     target_paths = [Path(t.strip()) for t in targets.split(",") if t.strip()]
     try:
         fail_severity = Severity(fail_on.lower())
     except ValueError:
         console.print(f"[red]Invalid --fail-on: {fail_on}[/]")
-        raise typer.Exit(code=1)
+        raise typer.Exit(code=1) from None
 
     console.print(f"[bold]Watching[/] {', '.join(str(t) for t in target_paths)} every {interval}s")
     console.print(f"Alert threshold: {fail_severity.value} | Press Ctrl+C to stop\n")
@@ -328,18 +351,25 @@ def watch(
             current_hash = result.findings_hash()
 
             if last_hash is None:
-                console.print(f"[dim]Scan #{scan_count}[/] — baseline established, risk={result.risk_score}/100, "
-                              f"findings={len(result.findings)}, chains={len(result.chains)}")
+                console.print(
+                    f"[dim]Scan #{scan_count}[/] — baseline established, risk={result.risk_score}/100, "
+                    f"findings={len(result.findings)}, chains={len(result.chains)}"
+                )
             elif current_hash != last_hash:
                 console.print(f"\n[bold red]⚠ DRIFT DETECTED[/] on scan #{scan_count}!")
-                console.print(f"  Risk score: {result.risk_score}/100 | Findings: {len(result.findings)}")
+                console.print(
+                    f"  Risk score: {result.risk_score}/100 | Findings: {len(result.findings)}"
+                )
                 _print_table(result)
             else:
-                console.print(f"[dim]Scan #{scan_count}[/] — no changes (risk={result.risk_score}/100)")
+                console.print(
+                    f"[dim]Scan #{scan_count}[/] — no changes (risk={result.risk_score}/100)"
+                )
 
             # Save to history
             try:
                 from mcpscan.history import ScanStore
+
                 store = ScanStore()
                 store.save(result)
                 store.close()
@@ -354,9 +384,13 @@ def watch(
 
 @app.command()
 def evaluate(
-    corpus: str = typer.Option("./examples", "--corpus", "-c", help="Path to the evaluation corpus directory."),
-    out: Optional[str] = typer.Option(None, "--out", "-o", help="Output JSON file for results."),
-    semantic: bool = typer.Option(False, "--semantic", help="Enable semantic analysis in evaluation."),
+    corpus: str = typer.Option(
+        "./examples", "--corpus", "-c", help="Path to the evaluation corpus directory."
+    ),
+    out: str | None = typer.Option(None, "--out", "-o", help="Output JSON file for results."),
+    semantic: bool = typer.Option(
+        False, "--semantic", help="Enable semantic analysis in evaluation."
+    ),
 ) -> None:
     """Evaluate scanner accuracy against a labeled corpus."""
     from mcpscan.evaluation import EvaluationHarness
@@ -405,13 +439,11 @@ def evaluate(
     for example in result.per_example:
         if example.get("false_negatives"):
             console.print(
-                f"  [yellow]MISS[/] {example['name']}: "
-                f"missed {example['false_negatives']}"
+                f"  [yellow]MISS[/] {example['name']}: missed {example['false_negatives']}"
             )
         if example.get("false_positives"):
             console.print(
-                f"  [cyan]EXTRA[/] {example['name']}: "
-                f"unexpected {example['false_positives']}"
+                f"  [cyan]EXTRA[/] {example['name']}: unexpected {example['false_positives']}"
             )
 
     if out:
@@ -425,7 +457,7 @@ def version() -> None:
     console.print(__version__)
 
 
-def _emit(text: str, out: Optional[str]) -> None:
+def _emit(text: str, out: str | None) -> None:
     if out:
         Path(out).write_text(text, encoding="utf-8")
         console.print(f"[green]Wrote output to {out}[/]")

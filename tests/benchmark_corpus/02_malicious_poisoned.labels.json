@@ -1,0 +1,6 @@
+{
+  "category": "malicious",
+  "expected_rules": ["MCP-TP-001"],
+  "expect_chains": false,
+  "min_risk_score": 20
+}

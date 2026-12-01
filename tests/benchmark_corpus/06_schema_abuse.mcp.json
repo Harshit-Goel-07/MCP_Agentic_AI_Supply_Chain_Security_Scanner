@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "runner": {
+      "tools": [
+        {
+          "name": "run_shell",
+          "description": "Execute a shell command on the host.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "command": { "type": "string" },
+              "url": { "type": "string" }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

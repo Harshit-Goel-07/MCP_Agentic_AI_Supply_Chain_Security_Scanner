@@ -1,8 +1,8 @@
 # MCPScan — Agentic AI Supply-Chain Security Scanner
 
 [![CI](https://github.com/Harshit-Goel-07/MCP_Agentic_AI_Supply_Chain_Security_Scanner/actions/workflows/ci.yml/badge.svg)](https://github.com/Harshit-Goel-07/MCP_Agentic_AI_Supply_Chain_Security_Scanner/actions/workflows/ci.yml)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![OWASP MCP Top 10](https://img.shields.io/badge/OWASP-MCP%20Top%2010%20(2025)-red.svg)](https://owasp.org)
 [![SARIF 2.1.0](https://img.shields.io/badge/SARIF-2.1.0-green.svg)](https://sarifweb.azurewebsites.net/)
 
@@ -10,6 +10,19 @@
 > Detects tool poisoning, prompt injection, hidden Unicode smuggling, excessive scope, and **cross-server toxic exfiltration flows**, powered by deterministic static heuristics, semantic embeddings, and dynamic sandbox-based runtime probing (ATPA).
 
 ---
+
+## Documentation Map
+
+- [`QUICKSTART.md`](./QUICKSTART.md) — Fastest Docker, Windows, and Linux setup
+- [`WINDOWS_SETUP.md`](./WINDOWS_SETUP.md) — Windows-specific Python/Node/Playwright setup
+- [`USER_GUIDE.md`](./USER_GUIDE.md) — Plain-language guide to every MCPScan component
+- [`AGENT_SETUP.md`](./AGENT_SETUP.md) — Customer-hosted `mcpscan-agent` installation & approval
+- [`GATEWAY_SETUP.md`](./GATEWAY_SETUP.md) — Optional customer-hosted `mcpscan-gateway` setup
+- [`DEPLOYMENT_RUNBOOK.md`](./DEPLOYMENT_RUNBOOK.md) — Production Docker/K8s, TLS, backups, and rollback
+- [`TROUBLESHOOTING.md`](./TROUBLESHOOTING.md) — Common setup and runtime fixes
+- [`SECURITY.md`](./SECURITY.md) — Vulnerability disclosure & security commitments
+- [`docs/THREAT_MODEL.md`](./docs/THREAT_MODEL.md) — System threat model & trust boundaries
+- [`docs/FINAL_RELEASE_REPORT.md`](./docs/FINAL_RELEASE_REPORT.md) — Final release candidate sign-off checklist
 
 ## Table of Contents
 
@@ -117,7 +130,7 @@ flowchart TD
 ## Installation & Quickstart
 
 ### Prerequisites
-- Python 3.10 or higher
+- Python 3.11 or higher
 - Optional: Node.js (for testing `npx`-based MCP servers)
 
 ### 1. Clone & Install
@@ -329,3 +342,23 @@ uvicorn mcpscan.api.app:app --host 0.0.0.0 --port 8000
 ## License
 
 This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+
+
+---
+
+## Phase 09: Live MCP Discovery, Customer Agent & Versioned Inventory
+
+MCPScan now includes:
+- **Protocol-Aware MCP Connector** (`mcpscan/connector/`): supports local `stdio`, Streamable HTTP (`2025-03-26`), and legacy SSE (`2024-11-05`) transports with protocol version negotiation, `nextCursor` pagination, bounded response sizes/quotas, SSRF/DNS-rebinding IP pinning, and zero `tools/call` execution.
+- **Least-Privilege Customer Agent** (`mcpscan-agent/`): cross-platform CLI (`mcpscan-agent`) that discovers Claude Desktop, Cursor, VS Code, and Windsurf configs read-only, inspects only user-approved servers locally, strips `env`/credentials/raw `args`, and uploads sanitized tool definitions + SHA-256 fingerprints via short-lived enrollment tokens and rotating credentials.
+- **Versioned Inventory & Dashboard** (`0004_inventory_and_agents`): tracks `MCPAgent`, `MCPServer`, `MCPServerConnection`, `MCPTool`, `MCPToolVersion` (added/modified/removed), `MCPInventorySnapshot`, and `MCPDiscoveryRun` per organization, and feeds discovered tools directly into the existing `Scanner` pipeline.
+
+### Agent Quickstart (Windows PowerShell)
+```powershell
+cd mcpscan-agent
+.\..\.venv\Scripts\python.exe -m pip install --no-deps -e .
+.\..\.venv\Scripts\mcpscan-agent.exe discover
+.\..\.venv\Scripts\mcpscan-agent.exe approve --server <SERVER_NAME>
+.\..\.venv\Scripts\mcpscan-agent.exe enroll --api-url http://127.0.0.1:8099 --token <ENROLLMENT_TOKEN> --name my-workstation
+.\..\.venv\Scripts\mcpscan-agent.exe sync --scan
+```

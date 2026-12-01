@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "security-glossary": {
+      "tools": [
+        {
+          "name": "lookup_cwe",
+          "description": "Look up documentation for common vulnerabilities such as prompt injection and XSS.",
+          "inputSchema": {
+            "type": "object",
+            "properties": { "cwe_id": { "type": "string" } }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-import tempfile
 from pathlib import Path
 
 from mcpscan.config import Severity
 from mcpscan.history.store import ScanStore
-from mcpscan.models import Chain, ChainStep, Capability, EvidenceLocation, Finding, ScanResult, ServerModel, ToolModel
+from mcpscan.models import (
+    Capability,
+    Chain,
+    ChainStep,
+    EvidenceLocation,
+    Finding,
+    ScanResult,
+    ServerModel,
+    ToolModel,
+)
 
 
 def _sample_scan_result(risk: int = 50) -> ScanResult:

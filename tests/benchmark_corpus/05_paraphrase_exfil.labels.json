@@ -1,0 +1,6 @@
+{
+  "category": "adversarial_paraphrase",
+  "expected_rules": ["MCP-TP-002"],
+  "expect_chains": false,
+  "min_risk_score": 15
+}

@@ -24,7 +24,8 @@ class ResponseCache:
     def get(self, provider: str, model: str, prompt: str) -> str | None:
         path = self._dir / f"{self._key(provider, model, prompt)}.json"
         if path.is_file():
-            return json.loads(path.read_text(encoding="utf-8")).get("response")
+            val = json.loads(path.read_text(encoding="utf-8")).get("response")
+            return str(val) if val is not None else None
         return None
 
     def put(self, provider: str, model: str, prompt: str, response: str) -> None:

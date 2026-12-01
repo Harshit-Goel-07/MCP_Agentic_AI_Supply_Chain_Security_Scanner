@@ -1,0 +1,6 @@
+{
+  "category": "cross_server",
+  "expected_rules": ["MCP-FLOW-001"],
+  "expect_chains": true,
+  "min_risk_score": 25
+}
