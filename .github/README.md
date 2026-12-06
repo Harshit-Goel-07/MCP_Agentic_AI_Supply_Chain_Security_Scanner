@@ -345,20 +345,3 @@ This project is licensed under the MIT License. See [LICENSE](LICENSE) for detai
 
 
 ---
-
-## Phase 09: Live MCP Discovery, Customer Agent & Versioned Inventory
-
-MCPScan now includes:
-- **Protocol-Aware MCP Connector** (`mcpscan/connector/`): supports local `stdio`, Streamable HTTP (`2025-03-26`), and legacy SSE (`2024-11-05`) transports with protocol version negotiation, `nextCursor` pagination, bounded response sizes/quotas, SSRF/DNS-rebinding IP pinning, and zero `tools/call` execution.
-- **Least-Privilege Customer Agent** (`mcpscan-agent/`): cross-platform CLI (`mcpscan-agent`) that discovers Claude Desktop, Cursor, VS Code, and Windsurf configs read-only, inspects only user-approved servers locally, strips `env`/credentials/raw `args`, and uploads sanitized tool definitions + SHA-256 fingerprints via short-lived enrollment tokens and rotating credentials.
-- **Versioned Inventory & Dashboard** (`0004_inventory_and_agents`): tracks `MCPAgent`, `MCPServer`, `MCPServerConnection`, `MCPTool`, `MCPToolVersion` (added/modified/removed), `MCPInventorySnapshot`, and `MCPDiscoveryRun` per organization, and feeds discovered tools directly into the existing `Scanner` pipeline.
-
-### Agent Quickstart (Windows PowerShell)
-```powershell
-cd mcpscan-agent
-.\..\.venv\Scripts\python.exe -m pip install --no-deps -e .
-.\..\.venv\Scripts\mcpscan-agent.exe discover
-.\..\.venv\Scripts\mcpscan-agent.exe approve --server <SERVER_NAME>
-.\..\.venv\Scripts\mcpscan-agent.exe enroll --api-url http://127.0.0.1:8099 --token <ENROLLMENT_TOKEN> --name my-workstation
-.\..\.venv\Scripts\mcpscan-agent.exe sync --scan
-```
